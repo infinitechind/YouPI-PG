@@ -116,4 +116,17 @@ describe('Merchant Admin Integration Tests', () => {
     const switchBody = switchFn.slice(0, switchFn.indexOf('\n    }\n'));
     assert.ok(switchBody.includes('fetchPaymentsLedger()'), 'switching merchant must reload the ledger');
   });
+
+  test('Receiving UPI accounts are read and added for the selected merchant', async () => {
+    const res = await get('/');
+    assert.equal(res.status, 200);
+    assert.ok(!res.text.includes('/api/v1/admin/upi-settings`'), 'upi-settings must never be fetched without merchantId');
+    assert.ok(res.text.includes('/api/v1/admin/upi-settings?merchantId=${encodeURIComponent(currentMerchantId)}'));
+    const addFn = res.text.slice(res.text.indexOf('async function addNewUpiAccount'));
+    const addBody = addFn.slice(0, addFn.indexOf('\n    }\n'));
+    assert.ok(addBody.includes('merchantId: currentMerchantId'), 'a new UPI account must belong to the selected merchant');
+    const switchFn = res.text.slice(res.text.indexOf('async function onMerchantSwitch'));
+    const switchBody = switchFn.slice(0, switchFn.indexOf('\n    }\n'));
+    assert.ok(switchBody.includes('fetchGatewaySettings()'), 'switching merchant must reload the receiving accounts');
+  });
 });

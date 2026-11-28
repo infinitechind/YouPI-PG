@@ -5062,7 +5062,8 @@
 
     async function fetchGatewaySettings() {
       try {
-        const upiRes = await fetch(`${API_BASE}/api/v1/admin/upi-settings`);
+        // Receiving accounts belong to one merchant: read the one picked in the header selector.
+        const upiRes = await fetch(`${API_BASE}/api/v1/admin/upi-settings?merchantId=${encodeURIComponent(currentMerchantId)}`);
         if (upiRes.ok) {
           const upiData = await upiRes.json();
           currentUpiAccounts = upiData.accounts || [];
@@ -5220,7 +5221,7 @@
         const res = await fetch(`${API_BASE}/api/v1/admin/upi-accounts`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ upiId, payeeName: payeeName || document.getElementById('settingBusinessName').value, isActive })
+          body: JSON.stringify({ merchantId: currentMerchantId, upiId, payeeName: payeeName || document.getElementById('settingBusinessName').value, isActive })
         });
         const data = await res.json();
         if (res.ok) {
@@ -7936,6 +7937,7 @@
       await loadMerchantSettings();
       renderMerchantCredentials();
       fetchLiveData();
+      fetchGatewaySettings();
       if (document.getElementById('subViewOpsTransactions')?.hidden === false) fetchPaymentsLedger();
       if (document.getElementById('subViewOpsCounter')?.hidden === false && currentSellingMode !== 'ONLINE') fetchCounterPayments();
     }
