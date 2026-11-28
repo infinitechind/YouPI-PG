@@ -4576,6 +4576,11 @@
     }
 
     // --- LIVE AUTO-POLLING (2.5s) ---
+    // Payments are merchant-scoped: always ask for the merchant picked in the header selector.
+    function adminPaymentsUrl() {
+      return `${API_BASE}/api/v1/admin/payments?merchantId=${encodeURIComponent(currentMerchantId)}`;
+    }
+
     async function fetchLiveData() {
       try {
         const qRes = await fetch(`${API_BASE}/api/v1/admin/queue`);
@@ -4584,7 +4589,7 @@
         renderSlotProcessing(qData.currentSlot);
         renderQueueTable(qData.queue || []);
 
-        const pRes = await fetch(`${API_BASE}/api/v1/admin/payments`);
+        const pRes = await fetch(adminPaymentsUrl());
         const pData = await pRes.json();
         updateKpis(pData.payments || [], qData.queue || []);
 
@@ -4706,7 +4711,7 @@
     // --- COUNTER DESK (POS CASHIER) ---
     async function fetchCounterPayments() {
       try {
-        const res = await fetch(`${API_BASE}/api/v1/admin/payments`);
+        const res = await fetch(adminPaymentsUrl());
         const data = await res.json();
         renderCounterDesk(data.payments || []);
       } catch (e) { }
@@ -4842,7 +4847,7 @@
     // --- TRANSACTIONS LEDGER ---
     async function fetchPaymentsLedger() {
       try {
-        const res = await fetch(`${API_BASE}/api/v1/admin/payments`);
+        const res = await fetch(adminPaymentsUrl());
         const data = await res.json();
         const tbody = document.getElementById('paymentsLedgerTbody');
         if (!tbody) return;
@@ -7930,6 +7935,9 @@
       showAdminToast(`Switched store context.`, true);
       await loadMerchantSettings();
       renderMerchantCredentials();
+      fetchLiveData();
+      if (document.getElementById('subViewOpsTransactions')?.hidden === false) fetchPaymentsLedger();
+      if (document.getElementById('subViewOpsCounter')?.hidden === false && currentSellingMode !== 'ONLINE') fetchCounterPayments();
     }
 
     function renderMerchantCredentials(mData = null) {

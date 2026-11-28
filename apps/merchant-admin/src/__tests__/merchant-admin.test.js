@@ -106,4 +106,14 @@ describe('Merchant Admin Integration Tests', () => {
     assert.ok(res.text.includes('standInputMobile'));
     assert.ok(res.text.includes('Accepts payments above ₹2,000'));
   });
+
+  test('Transactions Ledger requests payments for the selected merchant and reloads on merchant switch', async () => {
+    const res = await get('/');
+    assert.equal(res.status, 200);
+    assert.ok(!res.text.includes('/api/v1/admin/payments`'), 'admin/payments must never be fetched without merchantId');
+    assert.ok(res.text.includes('/api/v1/admin/payments?merchantId=${encodeURIComponent(currentMerchantId)}'));
+    const switchFn = res.text.slice(res.text.indexOf('async function onMerchantSwitch'));
+    const switchBody = switchFn.slice(0, switchFn.indexOf('\n    }\n'));
+    assert.ok(switchBody.includes('fetchPaymentsLedger()'), 'switching merchant must reload the ledger');
+  });
 });
