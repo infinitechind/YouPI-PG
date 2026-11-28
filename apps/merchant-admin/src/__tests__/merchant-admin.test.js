@@ -117,6 +117,21 @@ describe('Merchant Admin Integration Tests', () => {
     assert.ok(switchBody.includes('fetchPaymentsLedger()'), 'switching merchant must reload the ledger');
   });
 
+  test('every function the merchant switch and create flows call is defined on the page', async () => {
+    const res = await get('/');
+    assert.equal(res.status, 200);
+    const defined = new Set([...res.text.matchAll(/(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g)].map(m => m[1]));
+    for (const name of ['onMerchantSwitch', 'submitNewMerchant']) {
+      const start = res.text.indexOf(`async function ${name}`);
+      assert.ok(start >= 0, `${name} must exist`);
+      const body = res.text.slice(start, res.text.indexOf('\n    }\n', start));
+      for (const [, called] of body.matchAll(/await\s+([A-Za-z_$][\w$]*)\(/g)) {
+        if (called === 'fetch') continue;
+        assert.ok(defined.has(called), `${name} awaits ${called}(), which is not defined on the page`);
+      }
+    }
+  });
+
   test('Receiving UPI accounts are read and added for the selected merchant', async () => {
     const res = await get('/');
     assert.equal(res.status, 200);

@@ -7934,10 +7934,10 @@
       if (!merchantId || merchantId === currentMerchantId) return;
       currentMerchantId = merchantId;
       showAdminToast(`Switched store context.`, true);
-      await loadMerchantSettings();
+      // Loads the merchant's branding, toggles and receiving UPI accounts.
+      await fetchGatewaySettings();
       renderMerchantCredentials();
       fetchLiveData();
-      fetchGatewaySettings();
       if (document.getElementById('subViewOpsTransactions')?.hidden === false) fetchPaymentsLedger();
       if (document.getElementById('subViewOpsCounter')?.hidden === false && currentSellingMode !== 'ONLINE') fetchCounterPayments();
     }
@@ -8022,7 +8022,7 @@
         await fetchMerchantsList();
         currentMerchantId = data.merchant.id;
         renderMerchantSelector();
-        await loadMerchantSettings();
+        await fetchGatewaySettings();
         renderMerchantCredentials(data.merchant);
       } catch (err) {
         showAdminToast(`Network error: ${err.message}`, false);
