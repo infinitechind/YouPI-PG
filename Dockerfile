@@ -4,7 +4,9 @@
 # =============================================================================
 
 # ── Stage 0: Base ────────────────────────────────────────────────────────────
-FROM node:24-alpine@sha256:429bdfbc204b4eabc6438e6d34e4e9d8dd2ca1df8289bcd78cdd3c5db387b7a5 AS base
+# Pinned to the multi-arch index digest of node:24.22.0-alpine (not a single-platform
+# manifest), so the same pin resolves to amd64 or arm64 to match the build platform.
+FROM node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f AS base
 RUN apk update && apk upgrade --no-cache && apk add --no-cache libc6-compat
 WORKDIR /app
 
