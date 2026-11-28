@@ -485,6 +485,9 @@ export function registerCheckoutRoutes(server, ctx) {
         // field is already public in the non-terminal payload below, so
         // including it here exposes nothing new.
         returnUrl: session.returnUrl,
+        // Public in the non-terminal payload too; without it the checkout header
+        // falls back to placeholder text once the session turns terminal.
+        merchantName: merchant?.businessName || 'Merchant',
         branding
       });
       return;

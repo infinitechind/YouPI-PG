@@ -205,6 +205,18 @@ describe('Checkout Portal Integration Tests', () => {
       assert.ok(res.text.includes('sanitizeRedirectUrl'));
     });
 
+    test('manual UTR review state hides the QR/timer and keeps the merchant name', async () => {
+      const res = await get('/checkout/pay_test_uuid_12345');
+      assert.equal(res.status, 200);
+      const start = res.text.indexOf("if (data.status === 'MANUAL_REVIEW' && data.method === 'MANUAL_UPI')");
+      assert.ok(start > 0);
+      const branch = res.text.slice(start, res.text.indexOf('return;', start));
+      assert.ok(branch.includes('hideAllContent()'));
+      assert.equal(branch.includes('viewUpiContent'), false, 'QR view must stay hidden in MANUAL_REVIEW');
+      assert.ok(branch.includes("manualUtrPending.style.display = 'block'"));
+      assert.ok(res.text.includes('merchantName: state.merchantName'), 'renderState keeps the previous merchant name');
+    });
+
 
     test('GET /stand renders interactive Smart Payment Stand view', async () => {
       const res = await get('/stand?name=Acme+Store&vpa=acme@ybl&mobile=9876543210');

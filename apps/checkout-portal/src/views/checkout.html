@@ -1648,7 +1648,12 @@
       container.style.display = html ? 'flex' : 'none';
     }
 
-    function renderState(data) {
+    function renderState(incoming) {
+      // Keep the merchant name from the previous state when a payload omits it,
+      // so the header never drops back to placeholder text.
+      const data = (!incoming.merchantName && state?.merchantName)
+        ? { ...incoming, merchantName: state.merchantName }
+        : incoming;
       state = data;
       const manualUtrPanel = document.getElementById('manualUtrPanel');
       const manualUtrPending = document.getElementById('manualUtrPending');
@@ -2028,9 +2033,8 @@
           closeProcessingModal();
           const bar = document.getElementById('paymentMethodSelectorBar');
           if (bar) bar.style.display = 'none';
+          // The reference is with the merchant now: no QR or countdown, only the pending notice.
           hideAllContent();
-          const upiView = document.getElementById('viewUpiContent');
-          if (upiView) upiView.hidden = false;
           const footer = document.getElementById('ypgStickyFooter');
           if (footer) footer.style.display = 'flex';
           if (manualUtrPanel) manualUtrPanel.style.display = 'none';
