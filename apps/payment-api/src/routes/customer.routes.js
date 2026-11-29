@@ -225,18 +225,6 @@ export function registerCustomerRoutes(server, ctx) {
     const otpCode = crypto.randomInt(100000, 1000000).toString();
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
 
-    if (existingUser) {
-      ctx.customerRepo.setOtp(cleanMobile, otpCode, expiresAt);
-    } else {
-      pendingOtpChallenges.set(cleanMobile, {
-        otpCode,
-        expiresAt,
-        attempts: 0,
-        name: name || `Customer ${cleanMobile.slice(-4)}`,
-        email: email || `${cleanMobile}@customer.youpi.local`
-      });
-    }
-
     // Dispatch through the OTP sender: official WhatsApp Cloud API or SMS first, then the
     // QR-linked WhatsApp session only when configured that way.
     const displayName = existingUser?.name || name || '';
@@ -252,8 +240,8 @@ export function registerCustomerRoutes(server, ctx) {
 
     if (!dispatchResult.delivered && !dispatchResult.simulated && !devOtp) {
       // Nothing reached the customer: say so instead of leaving them waiting for a code.
-      if (!existingUser) pendingOtpChallenges.delete(cleanMobile);
-      otpRequestLog.delete(cleanMobile);
+      // The code is never stored, and the resend cooldown stays, so failed sends cannot be
+      // used to mint fresh codes (and fresh guesses) faster than the cooldown allows.
       console.warn(`[CustomerAuth] No OTP channel delivered the code for +91${cleanMobile.slice(0, 2)}xxxxxx${cleanMobile.slice(-2)}.`);
       HttpServer.json(res, 503, {
         error: 'We could not send the login code right now. Please try again in a minute.',
@@ -262,6 +250,18 @@ export function registerCustomerRoutes(server, ctx) {
       return;
     }
 
+    // Stored only once it went out (or in a simulated / dev-code run).
+    if (existingUser) {
+      ctx.customerRepo.setOtp(cleanMobile, otpCode, expiresAt);
+    } else {
+      pendingOtpChallenges.set(cleanMobile, {
+        otpCode,
+        expiresAt,
+        attempts: 0,
+        name: name || `Customer ${cleanMobile.slice(-4)}`,
+        email: email || `${cleanMobile}@customer.youpi.local`
+      });
+    }
     console.log(`[CustomerAuth] OTP sent via ${dispatchResult.channel || 'simulation'} (expires in 5 mins)`);
 
     HttpServer.json(res, 200, {

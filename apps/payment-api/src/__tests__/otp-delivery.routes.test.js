@@ -14,9 +14,11 @@ function scriptedSender(result) {
   return {
     sent,
     describe: () => ({ channels: [{ id: 'sms_msg91', label: 'SMS (MSG91)', official: true }] }),
-    async sendOtp(mobile) {
+    codes: [],
+    async sendOtp(mobile, code) {
       sent.push(mobile);
-      return result;
+      this.codes.push(code);
+      return typeof result === 'function' ? result(sent.length) : result;
     }
   };
 }
@@ -82,4 +84,27 @@ test('admin can see which OTP channels are in use, without secrets', async (t) =
   const data = await res.json();
   assert.equal(res.status, 200);
   assert.deepEqual(data.channels.map(c => c.id), ['sms_msg91']);
+});
+
+test('a code that was never delivered cannot be used to log in, for new or existing customers', async (t) => {
+  const exposed = process.env.YOUPI_EXPOSE_DEV_OTP;
+  process.env.YOUPI_EXPOSE_DEV_OTP = 'false';
+  t.after(() => { process.env.YOUPI_EXPOSE_DEV_OTP = exposed; });
+  // First send delivers (the customer signs up), every later send fails.
+  const sender = scriptedSender((n) => n === 1
+    ? { success: true, delivered: true, channel: 'sms_msg91', attempts: [] }
+    : { success: false, delivered: false, channel: null, simulated: false, attempts: [] });
+  const base = await startApp(t, sender);
+  const verify = (code) => authFetch(`${base}/api/v1/customer/verify-otp`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mobileNumber: '9123456784', otp: code })
+  });
+
+  assert.equal((await sendOtp(base, '9123456784')).status, 200);
+  assert.equal((await verify(sender.codes[0])).status, 200, 'the delivered code works');
+
+  const failed = await authFetch(`${base}/api/v1/customer/send-otp`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mobileNumber: '9123456784' })
+  });
+  assert.equal(failed.status, 503);
+  assert.notEqual((await verify(sender.codes[1])).status, 200, 'an undelivered code must not log in');
 });
