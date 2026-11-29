@@ -50,6 +50,7 @@ import { registerStatementRoutes } from './routes/statement.routes.js';
 import { registerCustomerRoutes } from './routes/customer.routes.js';
 import { registerDeviceRoutes } from './routes/device.routes.js';
 import { getWhatsAppBerryService, WhatsAppBerryService } from './services/whatsapp-berry.service.js';
+import { createOtpSender } from './services/otp-sender.js';
 import { ObserverPollerService } from './services/observer-poller.service.js';
 
 export function createPaymentApp(customDb = null, options = {}) {
@@ -63,6 +64,8 @@ export function createPaymentApp(customDb = null, options = {}) {
     databasePath: path.resolve(rootDir, 'data/test_berry_store.db'),
     metaFile: path.resolve(rootDir, 'data/test_whatsapp_session.json')
   }) : getWhatsAppBerryService());
+  // Official WhatsApp Cloud API / MSG91 SMS first; the QR-linked session only as configured.
+  const otpSender = options.otpSender || createOtpSender({ berryService: whatsappBerryService });
 
   const merchantRepo = new MerchantRepository(db);
   const accountRepo = new ReceivingAccountRepository(db);
@@ -419,6 +422,7 @@ export function createPaymentApp(customDb = null, options = {}) {
     defaultMerchant,
     checkoutBaseUrl,
     whatsappBerryService,
+    otpSender,
     webhookEngine,
     observerPollerService,
     otpCooldownMs: options.otpCooldownMs

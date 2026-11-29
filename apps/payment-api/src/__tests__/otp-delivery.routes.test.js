@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+process.env.NODE_ENV = process.env.NODE_ENV || 'test';
+
+import { createPaymentApp } from '../index.js';
+import { Database } from '@youpi/db';
+import { authFetch } from '../../../../scripts/test-support.js';
+import { createOfflineWhatsApp } from './fixtures/offline-whatsapp.js';
+
+/** A stand-in OTP sender that answers with a fixed result and records numbers only. */
+function scriptedSender(result) {
+  const sent = [];
+  return {
+    sent,
+    describe: () => ({ channels: [{ id: 'sms_msg91', label: 'SMS (MSG91)', official: true }] }),
+    async sendOtp(mobile) {
+      sent.push(mobile);
+      return result;
+    }
+  };
+}
+
+async function startApp(t, otpSender) {
+  const app = createPaymentApp(new Database({ inMemory: true }), { otpCooldownMs: 0, whatsappBerryService: createOfflineWhatsApp(), otpSender });
+  const server = await new Promise(resolve => { const s = app.rawServer.listen(0, () => resolve(s)); });
+  t.after(() => { app.destroy(); server.close(); });
+  return `http://localhost:${server.address().port}`;
+}
+
+function sendOtp(base, mobileNumber) {
+  return authFetch(`${base}/api/v1/customer/send-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mobileNumber, isNewUser: true, name: 'Asha Rao', email: `asha${mobileNumber}@example.test` })
+  });
+}
+
+test('send-otp goes through the configured OTP sender and names the channel that delivered it', async (t) => {
+  const sender = scriptedSender({ success: true, delivered: true, channel: 'sms_msg91', attempts: [{ channel: 'sms_msg91', ok: true }] });
+  const base = await startApp(t, sender);
+
+  const res = await sendOtp(base, '9123456780');
+  const data = await res.json();
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(sender.sent, ['9123456780']);
+  assert.equal(data.channel, 'sms_msg91');
+  assert.match(data.message, /SMS/);
+});
+
+test('send-otp says WhatsApp when the WhatsApp Cloud API delivered it', async (t) => {
+  const base = await startApp(t, scriptedSender({ success: true, delivered: true, channel: 'whatsapp_cloud', attempts: [] }));
+  const data = await (await sendOtp(base, '9123456781')).json();
+  assert.match(data.message, /WhatsApp/);
+});
+
+test('send-otp answers 503 instead of claiming success when no channel delivered the code', async (t) => {
+  // With the dev code shown on screen the flow can continue; production never shows it.
+  const exposed = process.env.YOUPI_EXPOSE_DEV_OTP;
+  process.env.YOUPI_EXPOSE_DEV_OTP = 'false';
+  t.after(() => { process.env.YOUPI_EXPOSE_DEV_OTP = exposed; });
+  const base = await startApp(t, scriptedSender({ success: false, delivered: false, channel: null, simulated: false, attempts: [{ channel: 'sms_msg91', ok: false, error: 'HTTP 401' }] }));
+
+  const res = await sendOtp(base, '9123456782');
+  const data = await res.json();
+
+  assert.equal(res.status, 503);
+  assert.match(data.error, /could not send/i);
+  assert.equal(data.devOtp, undefined);
+});
+
+test('a simulated send (no real phone in tests or demos) still lets the flow continue', async (t) => {
+  const base = await startApp(t, scriptedSender({ success: false, delivered: false, channel: null, simulated: true, attempts: [] }));
+  const res = await sendOtp(base, '9123456783');
+  assert.equal(res.status, 200);
+});
+
+test('admin can see which OTP channels are in use, without secrets', async (t) => {
+  const base = await startApp(t, scriptedSender({ delivered: true }));
+  const res = await authFetch(`${base}/api/v1/admin/otp-channels`);
+  const data = await res.json();
+  assert.equal(res.status, 200);
+  assert.deepEqual(data.channels.map(c => c.id), ['sms_msg91']);
+});

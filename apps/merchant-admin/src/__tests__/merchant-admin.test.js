@@ -132,6 +132,15 @@ describe('Merchant Admin Integration Tests', () => {
     }
   });
 
+  test('the WhatsApp card shows which channels send login codes', async () => {
+    const res = await get('/');
+    assert.equal(res.status, 200);
+    assert.ok(res.text.includes('id="otpChannelsLine"'));
+    assert.ok(res.text.includes('/api/v1/admin/otp-channels'));
+    const statusFn = res.text.slice(res.text.indexOf('async function fetchWhatsAppStatus'));
+    assert.ok(statusFn.slice(0, statusFn.indexOf('\n    }\n')).includes('loadOtpChannels()'));
+  });
+
   test('Receiving UPI accounts are read and added for the selected merchant', async () => {
     const res = await get('/');
     assert.equal(res.status, 200);

@@ -1365,6 +1365,12 @@ export function registerAdminRoutes(server, ctx) {
 
   // --- WHATSAPP BERRY PROTOCOL MERCHANT SESSION CONFIGURATION ---
 
+  // GET /api/v1/admin/otp-channels - which channels send checkout login codes, in order (no secrets)
+  server.get('/api/v1/admin/otp-channels', async (req, res) => {
+    const channels = ctx.otpSender?.describe ? ctx.otpSender.describe().channels : [];
+    HttpServer.json(res, 200, { success: true, channels });
+  });
+
   // GET /api/v1/admin/whatsapp/status
   server.get('/api/v1/admin/whatsapp/status', async (req, res) => {
     const berry = ctx.whatsappBerryService;

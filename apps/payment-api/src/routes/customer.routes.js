@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { HttpServer } from '../server.js';
+import { createOtpSender } from '../services/otp-sender.js';
 import { normalizeEmail, normalizeMobile, isValidEmail, isValidMobile, isValidPassword, safeEqual } from '@youpi/common';
 
 /** Wrong guesses tolerated per issued OTP challenge. */
@@ -121,9 +122,10 @@ export function registerCustomerRoutes(server, ctx) {
     };
   }
 
-  // Helper to get Berry Service
-  function getBerry() {
-    return ctx.whatsappBerryService || null;
+  // The OTP sender; built from the environment when the app context has none (older callers).
+  function getOtpSender() {
+    if (!ctx.otpSender) ctx.otpSender = createOtpSender({ berryService: ctx.whatsappBerryService || null });
+    return ctx.otpSender;
   }
 
   // 1. POST /api/v1/customer/check-user
@@ -235,30 +237,40 @@ export function registerCustomerRoutes(server, ctx) {
       });
     }
 
-    // Dispatch via WhatsApp Berry Protocol
-    const berry = getBerry();
-    let dispatchResult = { success: true, delivered: false, simulated: true };
+    // Dispatch through the OTP sender: official WhatsApp Cloud API or SMS first, then the
+    // QR-linked WhatsApp session only when configured that way.
     const displayName = existingUser?.name || name || '';
-
-    if (berry) {
-      try {
-        dispatchResult = await berry.sendOtp(cleanMobile, otpCode, displayName);
-      } catch (err) {
-        console.warn(`[CustomerAuth] WhatsApp dispatch notice: ${err.message}`);
-      }
-    } else {
-      console.log(`[CustomerAuth] Berry service not loaded; OTP for ${cleanMobile} was not delivered.`);
+    let dispatchResult = { success: false, delivered: false, channel: null, simulated: false, attempts: [] };
+    try {
+      dispatchResult = await getOtpSender().sendOtp(cleanMobile, otpCode, displayName);
+    } catch (err) {
+      console.warn(`[CustomerAuth] OTP dispatch failed: ${err.message}`);
     }
 
-    console.log(`[CustomerAuth] OTP generated for +91${cleanMobile} (expires in 5 mins)`);
+    // Returning the OTP lets anyone log in as any number: only on explicit opt-in, never in production.
+    const devOtp = process.env.YOUPI_EXPOSE_DEV_OTP === 'true' && process.env.NODE_ENV !== 'production' ? otpCode : undefined;
+
+    if (!dispatchResult.delivered && !dispatchResult.simulated && !devOtp) {
+      // Nothing reached the customer: say so instead of leaving them waiting for a code.
+      if (!existingUser) pendingOtpChallenges.delete(cleanMobile);
+      otpRequestLog.delete(cleanMobile);
+      console.warn(`[CustomerAuth] No OTP channel delivered the code for +91${cleanMobile.slice(0, 2)}xxxxxx${cleanMobile.slice(-2)}.`);
+      HttpServer.json(res, 503, {
+        error: 'We could not send the login code right now. Please try again in a minute.',
+        attempts: dispatchResult.attempts
+      });
+      return;
+    }
+
+    console.log(`[CustomerAuth] OTP sent via ${dispatchResult.channel || 'simulation'} (expires in 5 mins)`);
 
     HttpServer.json(res, 200, {
       success: true,
-      message: 'OTP sent to your WhatsApp number.',
+      message: dispatchResult.channel === 'sms_msg91' ? 'OTP sent by SMS to your mobile number.' : 'OTP sent to your WhatsApp number.',
+      channel: dispatchResult.channel,
       mobileNumber: cleanMobile,
       expiresInSeconds: 300,
-      // Returning the OTP lets anyone log in as any number: only on explicit opt-in, never in production.
-      devOtp: (process.env.YOUPI_EXPOSE_DEV_OTP === 'true' && process.env.NODE_ENV !== 'production' ? otpCode : undefined),
+      devOtp,
       dispatch: dispatchResult
     });
   });

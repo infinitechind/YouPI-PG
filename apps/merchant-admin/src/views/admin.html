@@ -3363,6 +3363,7 @@
               <div>
                 <div class="card-heading">💬 WhatsApp Berry Protocol</div>
                 <div class="card-subtext">Automated customer login OTP delivery at checkout.</div>
+                <div class="card-subtext" id="otpChannelsLine">Checking how login codes are sent...</div>
               </div>
               <span class="badge badge-warning" id="waHeaderBadge">CHECKING...</span>
             </div>
@@ -6157,7 +6158,27 @@
     function closeGmailGuideModal() { document.getElementById('gmailGuideModal').hidden = true; }
 
     // --- WHATSAPP BERRY PROTOCOL ---
+    // Which channels send checkout login codes, in order. Set by OTP_CHANNELS and the
+    // WHATSAPP_CLOUD_* / MSG91_* settings on the API, never from here.
+    async function loadOtpChannels() {
+      const line = document.getElementById('otpChannelsLine');
+      if (!line) return;
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/admin/otp-channels`);
+        if (!res.ok) return;
+        const { channels = [] } = await res.json();
+        if (channels.length === 0) {
+          line.textContent = 'Login codes: no channel set up. Customers cannot sign in at checkout.';
+          return;
+        }
+        const unofficial = channels.some(c => !c.official);
+        line.textContent = `Login codes are sent by: ${channels.map(c => c.label).join(' → ')}` +
+          (unofficial ? '. The QR-linked WhatsApp is unofficial and the number can be banned: set up the WhatsApp Cloud API or MSG91 SMS.' : '.');
+      } catch (e) { }
+    }
+
     async function fetchWhatsAppStatus(isManual = false) {
+      loadOtpChannels();
       try {
         const res = await fetch(`${API_BASE}/api/v1/admin/whatsapp/status`);
         if (!res.ok) return;

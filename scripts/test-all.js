@@ -53,6 +53,8 @@ const testFiles = [
   'apps/payment-api/src/__tests__/sms-gmail-verification-levels.test.js',
   'apps/payment-api/src/__tests__/upi-server-health-and-pc-ui.test.js',
   'apps/payment-api/src/__tests__/whatsapp-berry-auth.test.js',
+  'apps/payment-api/src/__tests__/otp-sender.test.js',
+  'apps/payment-api/src/__tests__/otp-delivery.routes.test.js',
   'apps/payment-api/src/__tests__/whitelabel-branding.test.js',
   'apps/payment-api/src/__tests__/cod-parallel-timer-decoupling.test.js',
   'apps/payment-api/src/__tests__/gateway-hardening-invariants.test.js',
