@@ -164,6 +164,17 @@
 
     // Toast helper
     let toastTimer = null;
+    // The login code goes by WhatsApp or SMS, whichever channel delivered it: use the server's words.
+    function otpSentText(data) {
+      return (data && data.message) || 'Login code sent.';
+    }
+    function otpPromptText(data) {
+      const channel = data && data.channel;
+      if (channel === 'sms_msg91') return 'Enter the 6-digit code sent by SMS:';
+      if (channel === 'whatsapp_cloud' || channel === 'whatsapp_berry') return 'Enter the 6-digit code sent on WhatsApp:';
+      return 'Enter the 6-digit code:';
+    }
+
     function showOptionToast(msg) {
       const toast = document.getElementById('ypgToast');
       if (!toast) return;
@@ -513,7 +524,7 @@
         if (stepOtp) stepOtp.hidden = true;
         if (savedAccountsBox && getRememberedAccounts().length > 0) savedAccountsBox.hidden = false;
         if (title) title.innerText = 'Sign in to Pay';
-        if (subtitle) subtitle.innerText = 'Enter your 10-digit WhatsApp mobile number to continue';
+        if (subtitle) subtitle.innerText = 'Enter your 10-digit mobile number to continue';
         const input = document.getElementById('authMobileInput');
         if (input) {
           if (currentAuthMobile && !input.value) {
@@ -545,7 +556,7 @@
         if (stepOtp) stepOtp.hidden = false;
         if (savedAccountsBox) savedAccountsBox.hidden = true;
         if (title) title.innerText = 'Verify Mobile OTP';
-        if (subtitle) subtitle.innerText = 'Enter the 6-digit code sent to your WhatsApp number';
+        if (subtitle) subtitle.innerText = 'Enter the 6-digit code sent to your phone';
         const badge = document.getElementById('authOtpPhoneBadge');
         if (badge) badge.innerText = '+91 ' + currentAuthMobile;
         const otpInput = document.getElementById('authOtpInput');
@@ -624,7 +635,7 @@
           // Existing customer in DB -> automatically send OTP and show OTP screen
           currentAuthName = data.customer.name;
           currentAuthEmail = data.customer.email;
-          btn.innerHTML = '<span>Sending WhatsApp OTP...</span>';
+          btn.innerHTML = '<span>Sending login code...</span>';
 
           const sendRes = await fetch(`${API_BASE}/api/v1/customer/send-otp`, {
             method: 'POST',
@@ -634,20 +645,24 @@
             })
           });
           const sendData = await sendRes.json();
+          if (!sendRes.ok) {
+            showOptionToast(sendData.error || 'Could not send the login code. Please try again.');
+            return;
+          }
           if (sendData && sendData.devOtp) lastReceivedDevOtp = sendData.devOtp;
 
           const greetingEl = document.getElementById('authOtpGreeting');
           if (greetingEl) {
-            greetingEl.innerHTML = `Welcome back, <strong>${escapeHtml(data.customer.name)}</strong>! Enter the 6-digit WhatsApp OTP:`;
+            greetingEl.innerHTML = `Welcome back, <strong>${escapeHtml(data.customer.name)}</strong>! ${otpPromptText(sendData)}`;
           }
 
           goToAuthStep('otp');
-          showOptionToast('OTP sent to your WhatsApp number!');
+          showOptionToast(otpSentText(sendData));
         } else if (savedMatch) {
           // Known customer in browser saved accounts -> dispatch OTP directly with saved profile
           currentAuthName = savedMatch.name || 'Customer';
           currentAuthEmail = savedMatch.email || '';
-          btn.innerHTML = '<span>Sending WhatsApp OTP...</span>';
+          btn.innerHTML = '<span>Sending login code...</span>';
 
           const sendRes = await fetch(`${API_BASE}/api/v1/customer/send-otp`, {
             method: 'POST',
@@ -659,15 +674,19 @@
             })
           });
           const sendData = await sendRes.json();
+          if (!sendRes.ok) {
+            showOptionToast(sendData.error || 'Could not send the login code. Please try again.');
+            return;
+          }
           if (sendData && sendData.devOtp) lastReceivedDevOtp = sendData.devOtp;
 
           const greetingEl = document.getElementById('authOtpGreeting');
           if (greetingEl) {
-            greetingEl.innerHTML = `Welcome back, <strong>${escapeHtml(currentAuthName)}</strong>! Enter the 6-digit WhatsApp OTP:`;
+            greetingEl.innerHTML = `Welcome back, <strong>${escapeHtml(currentAuthName)}</strong>! ${otpPromptText(sendData)}`;
           }
 
           goToAuthStep('otp');
-          showOptionToast('OTP sent to your WhatsApp number!');
+          showOptionToast(otpSentText(sendData));
         } else {
           // New customer -> prompt for name and email
           goToAuthStep('signup');
@@ -704,7 +723,7 @@
 
       const oldHtml = btn.innerHTML;
       btn.disabled = true;
-      btn.innerHTML = '<span>Sending WhatsApp OTP...</span>';
+      btn.innerHTML = '<span>Sending login code...</span>';
 
       try {
         const res = await fetch(`${API_BASE}/api/v1/customer/send-otp`, {
@@ -723,15 +742,15 @@
         if (res.ok) {
           const greetingEl = document.getElementById('authOtpGreeting');
           if (greetingEl) {
-            greetingEl.innerHTML = `Hello <strong>${escapeHtml(name)}</strong>! Enter the 6-digit WhatsApp OTP:`;
+            greetingEl.innerHTML = `Hello <strong>${escapeHtml(name)}</strong>! ${otpPromptText(data)}`;
           }
           goToAuthStep('otp');
-          showOptionToast('WhatsApp verification code sent!');
+          showOptionToast(otpSentText(data));
         } else {
-          showOptionToast(data.error || 'Failed to send WhatsApp OTP.');
+          showOptionToast(data.error || 'Could not send the login code. Please try again.');
         }
       } catch (e) {
-        showOptionToast('Network error sending WhatsApp OTP.');
+        showOptionToast('Network error sending the login code.');
       } finally {
         btn.disabled = false;
         btn.innerHTML = oldHtml;
@@ -744,7 +763,7 @@
       const otp = otpInput ? otpInput.value.trim() : '';
 
       if (!otp || otp.length < 6) {
-        showOptionToast('Please enter the 6-digit WhatsApp OTP');
+        showOptionToast('Please enter the 6-digit login code');
         otpInput?.focus();
         return;
       }
@@ -786,7 +805,7 @@
           setGatewayAuthMode(false);
           updateCustomerDisplay(activeCustomer);
           loadState();
-          showOptionToast(`Welcome, ${activeCustomer.name}! Verified via WhatsApp.`);
+          showOptionToast(`Welcome, ${activeCustomer.name}! Mobile number verified.`);
         } else {
           showOptionToast(data.error || 'Invalid or expired OTP. Please try again.');
           otpInput.select();
@@ -801,7 +820,7 @@
 
     async function handleResendOtp() {
       if (otpCooldownSec > 0) return;
-      showOptionToast('Resending WhatsApp OTP...');
+      showOptionToast('Resending the login code...');
       try {
         const res = await fetch(`${API_BASE}/api/v1/customer/send-otp`, {
           method: 'POST',
@@ -815,7 +834,7 @@
         const data = await res.json();
         if (res.ok) {
           startOtpCooldown(30);
-          showOptionToast('Fresh OTP dispatched to your WhatsApp number!');
+          showOptionToast(otpSentText(data));
           const otpInput = document.getElementById('authOtpInput');
           if (otpInput) {
             otpInput.value = '';
@@ -866,7 +885,7 @@
         selectBtn.innerHTML = '<span>Sending OTP...</span>';
       }
 
-      showOptionToast(`Sending WhatsApp OTP to +91 ${clean}...`);
+      showOptionToast(`Sending a login code to +91 ${clean}...`);
 
       try {
         const res = await fetch(`${API_BASE}/api/v1/customer/send-otp`, {
@@ -882,22 +901,22 @@
         if (data && data.devOtp) lastReceivedDevOtp = data.devOtp;
 
         if (!res.ok) {
-          showOptionToast(data.error || 'Failed to send WhatsApp OTP.');
+          showOptionToast(data.error || 'Could not send the login code. Please try again.');
           return;
         }
 
         const greetingEl = document.getElementById('authOtpGreeting');
         if (greetingEl) {
-          greetingEl.innerHTML = `Welcome back, <strong>${escapeHtml(account.name || 'Customer')}</strong>! Enter the 6-digit WhatsApp OTP:`;
+          greetingEl.innerHTML = `Welcome back, <strong>${escapeHtml(account.name || 'Customer')}</strong>! ${otpPromptText(data)}`;
         }
         const badge = document.getElementById('authOtpPhoneBadge');
         if (badge) badge.innerText = '+91 ' + clean;
 
         goToAuthStep('otp');
-        showOptionToast('WhatsApp verification code sent!');
+        showOptionToast(otpSentText(data));
       } catch (err) {
         console.error('[Select Saved Account Error]:', err);
-        showOptionToast('Network error sending WhatsApp OTP.');
+        showOptionToast('Network error sending the login code.');
       } finally {
         if (selectBtn && oldBtnHtml) {
           selectBtn.disabled = false;
@@ -1648,7 +1667,12 @@
       container.style.display = html ? 'flex' : 'none';
     }
 
-    function renderState(data) {
+    function renderState(incoming) {
+      // Keep the merchant name from the previous state when a payload omits it,
+      // so the header never drops back to placeholder text.
+      const data = (!incoming.merchantName && state?.merchantName)
+        ? { ...incoming, merchantName: state.merchantName }
+        : incoming;
       state = data;
       const manualUtrPanel = document.getElementById('manualUtrPanel');
       const manualUtrPending = document.getElementById('manualUtrPending');
@@ -2028,9 +2052,8 @@
           closeProcessingModal();
           const bar = document.getElementById('paymentMethodSelectorBar');
           if (bar) bar.style.display = 'none';
+          // The reference is with the merchant now: no QR or countdown, only the pending notice.
           hideAllContent();
-          const upiView = document.getElementById('viewUpiContent');
-          if (upiView) upiView.hidden = false;
           const footer = document.getElementById('ypgStickyFooter');
           if (footer) footer.style.display = 'flex';
           if (manualUtrPanel) manualUtrPanel.style.display = 'none';

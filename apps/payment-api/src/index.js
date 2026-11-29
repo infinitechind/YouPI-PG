@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PaymentStatus } from '@youpi/common';
+import { resolveCheckoutBaseUrl } from './checkout-base-url.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -49,6 +50,7 @@ import { registerStatementRoutes } from './routes/statement.routes.js';
 import { registerCustomerRoutes } from './routes/customer.routes.js';
 import { registerDeviceRoutes } from './routes/device.routes.js';
 import { getWhatsAppBerryService, WhatsAppBerryService } from './services/whatsapp-berry.service.js';
+import { createOtpSender } from './services/otp-sender.js';
 import { ObserverPollerService } from './services/observer-poller.service.js';
 
 export function createPaymentApp(customDb = null, options = {}) {
@@ -62,6 +64,8 @@ export function createPaymentApp(customDb = null, options = {}) {
     databasePath: path.resolve(rootDir, 'data/test_berry_store.db'),
     metaFile: path.resolve(rootDir, 'data/test_whatsapp_session.json')
   }) : getWhatsAppBerryService());
+  // Official WhatsApp Cloud API / MSG91 SMS first; the QR-linked session only as configured.
+  const otpSender = options.otpSender || createOtpSender({ berryService: whatsappBerryService });
 
   const merchantRepo = new MerchantRepository(db);
   const accountRepo = new ReceivingAccountRepository(db);
@@ -135,24 +139,7 @@ export function createPaymentApp(customDb = null, options = {}) {
 
   const server = new HttpServer();
   server.use(authGuard);
-  let checkoutBaseUrl = process.env.CHECKOUT_PUBLIC_URL
-    || process.env.PUBLIC_APP_URL
-    || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null)
-    || process.env.BASE_CHECKOUT_URL
-    || 'http://localhost:7000';
-  try {
-    const rootEnv = path.resolve(__dirname, '../../../.env');
-    if (fs.existsSync(rootEnv)) {
-      const raw = fs.readFileSync(rootEnv, 'utf8');
-      for (const line of raw.split(/\r?\n/)) {
-        const trimmed = line.trim();
-        if (trimmed.startsWith('BASE_CHECKOUT_URL=') && !process.env.CHECKOUT_PUBLIC_URL && !process.env.PUBLIC_APP_URL) {
-          const val = trimmed.split('=')[1]?.trim();
-          if (val) checkoutBaseUrl = val.replace(/^["']|["']$/g, '');
-        }
-      }
-    }
-  } catch {}
+  const checkoutBaseUrl = resolveCheckoutBaseUrl(process.env, path.resolve(rootDir, '.env'));
 
   // BULLETPROOF QUEUE PROMOTION HANDLER
   function handleSlotFreedAndPromote(receivingAccountId) {
@@ -435,6 +422,7 @@ export function createPaymentApp(customDb = null, options = {}) {
     defaultMerchant,
     checkoutBaseUrl,
     whatsappBerryService,
+    otpSender,
     webhookEngine,
     observerPollerService,
     otpCooldownMs: options.otpCooldownMs

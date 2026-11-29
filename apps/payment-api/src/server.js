@@ -8,10 +8,24 @@ const BASE_SECURITY_HEADERS = Object.freeze({
   'X-Frame-Options': 'SAMEORIGIN'
 });
 
-function configuredOrigins() {
-  return new Set(String(process.env.YOUPI_ALLOWED_ORIGINS || '').split(/[\s,]+/).map(value => {
+/**
+ * The gateway's own public surfaces. The checkout portal and merchant admin proxy browser
+ * calls to this API, so the browser Origin is one of these and must always be trusted,
+ * whether or not the operator repeats them in YOUPI_ALLOWED_ORIGINS.
+ */
+const GATEWAY_PUBLIC_URL_VARS = Object.freeze([
+  'CHECKOUT_PUBLIC_URL',
+  'PUBLIC_APP_URL',
+  'BASE_CHECKOUT_URL',
+  'BASE_ADMIN_URL'
+]);
+
+export function configuredOrigins(env = process.env) {
+  const listed = String(env.YOUPI_ALLOWED_ORIGINS || '').split(/[\s,]+/);
+  const ownSurfaces = GATEWAY_PUBLIC_URL_VARS.map(name => env[name] || '');
+  return new Set([...listed, ...ownSurfaces].map(value => {
     try { return new URL(value).origin; } catch { return ''; }
-  }).filter(Boolean));
+  }).filter(origin => origin && origin !== 'null'));
 }
 
 const requestWindows = new Map();

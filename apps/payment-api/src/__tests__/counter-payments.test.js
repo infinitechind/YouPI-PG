@@ -257,6 +257,12 @@ describe('Phase 15: Counter Payments (Cash & Card at Counter)', () => {
 
     const checkState = await request(`/api/v1/checkout/${paymentId}/state`);
     assert.equal(checkState.body.status, PaymentStatus.FAILED);
+    // Terminal state keeps the merchant's real name for the checkout header.
+    const [merchantRow] = testDb.query(
+      'SELECT m.business_name FROM merchants m JOIN payment_sessions s ON s.merchant_id = m.id WHERE s.id = ?',
+      [paymentId]
+    );
+    assert.equal(checkState.body.merchantName, merchantRow.business_name);
 
     // 4. Verify audit log entry
     const auditLogs = testDb.query(

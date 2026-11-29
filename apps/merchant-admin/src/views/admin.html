@@ -3363,6 +3363,7 @@
               <div>
                 <div class="card-heading">💬 WhatsApp Berry Protocol</div>
                 <div class="card-subtext">Automated customer login OTP delivery at checkout.</div>
+                <div class="card-subtext" id="otpChannelsLine">Checking how login codes are sent...</div>
               </div>
               <span class="badge badge-warning" id="waHeaderBadge">CHECKING...</span>
             </div>
@@ -4576,6 +4577,11 @@
     }
 
     // --- LIVE AUTO-POLLING (2.5s) ---
+    // Payments are merchant-scoped: always ask for the merchant picked in the header selector.
+    function adminPaymentsUrl() {
+      return `${API_BASE}/api/v1/admin/payments?merchantId=${encodeURIComponent(currentMerchantId)}`;
+    }
+
     async function fetchLiveData() {
       try {
         const qRes = await fetch(`${API_BASE}/api/v1/admin/queue`);
@@ -4584,7 +4590,7 @@
         renderSlotProcessing(qData.currentSlot);
         renderQueueTable(qData.queue || []);
 
-        const pRes = await fetch(`${API_BASE}/api/v1/admin/payments`);
+        const pRes = await fetch(adminPaymentsUrl());
         const pData = await pRes.json();
         updateKpis(pData.payments || [], qData.queue || []);
 
@@ -4706,7 +4712,7 @@
     // --- COUNTER DESK (POS CASHIER) ---
     async function fetchCounterPayments() {
       try {
-        const res = await fetch(`${API_BASE}/api/v1/admin/payments`);
+        const res = await fetch(adminPaymentsUrl());
         const data = await res.json();
         renderCounterDesk(data.payments || []);
       } catch (e) { }
@@ -4842,7 +4848,7 @@
     // --- TRANSACTIONS LEDGER ---
     async function fetchPaymentsLedger() {
       try {
-        const res = await fetch(`${API_BASE}/api/v1/admin/payments`);
+        const res = await fetch(adminPaymentsUrl());
         const data = await res.json();
         const tbody = document.getElementById('paymentsLedgerTbody');
         if (!tbody) return;
@@ -5057,7 +5063,8 @@
 
     async function fetchGatewaySettings() {
       try {
-        const upiRes = await fetch(`${API_BASE}/api/v1/admin/upi-settings`);
+        // Receiving accounts belong to one merchant: read the one picked in the header selector.
+        const upiRes = await fetch(`${API_BASE}/api/v1/admin/upi-settings?merchantId=${encodeURIComponent(currentMerchantId)}`);
         if (upiRes.ok) {
           const upiData = await upiRes.json();
           currentUpiAccounts = upiData.accounts || [];
@@ -5215,7 +5222,7 @@
         const res = await fetch(`${API_BASE}/api/v1/admin/upi-accounts`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ upiId, payeeName: payeeName || document.getElementById('settingBusinessName').value, isActive })
+          body: JSON.stringify({ merchantId: currentMerchantId, upiId, payeeName: payeeName || document.getElementById('settingBusinessName').value, isActive })
         });
         const data = await res.json();
         if (res.ok) {
@@ -6151,7 +6158,27 @@
     function closeGmailGuideModal() { document.getElementById('gmailGuideModal').hidden = true; }
 
     // --- WHATSAPP BERRY PROTOCOL ---
+    // Which channels send checkout login codes, in order. Set by OTP_CHANNELS and the
+    // WHATSAPP_CLOUD_* / MSG91_* settings on the API, never from here.
+    async function loadOtpChannels() {
+      const line = document.getElementById('otpChannelsLine');
+      if (!line) return;
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/admin/otp-channels`);
+        if (!res.ok) return;
+        const { channels = [] } = await res.json();
+        if (channels.length === 0) {
+          line.textContent = 'Login codes: no channel set up. Customers cannot sign in at checkout.';
+          return;
+        }
+        const unofficial = channels.some(c => !c.official);
+        line.textContent = `Login codes are sent by: ${channels.map(c => c.label).join(' → ')}` +
+          (unofficial ? '. The QR-linked WhatsApp is unofficial and the number can be banned: set up the WhatsApp Cloud API or MSG91 SMS.' : '.');
+      } catch (e) { }
+    }
+
     async function fetchWhatsAppStatus(isManual = false) {
+      loadOtpChannels();
       try {
         const res = await fetch(`${API_BASE}/api/v1/admin/whatsapp/status`);
         if (!res.ok) return;
@@ -7928,8 +7955,12 @@
       if (!merchantId || merchantId === currentMerchantId) return;
       currentMerchantId = merchantId;
       showAdminToast(`Switched store context.`, true);
-      await loadMerchantSettings();
+      // Loads the merchant's branding, toggles and receiving UPI accounts.
+      await fetchGatewaySettings();
       renderMerchantCredentials();
+      fetchLiveData();
+      if (document.getElementById('subViewOpsTransactions')?.hidden === false) fetchPaymentsLedger();
+      if (document.getElementById('subViewOpsCounter')?.hidden === false && currentSellingMode !== 'ONLINE') fetchCounterPayments();
     }
 
     function renderMerchantCredentials(mData = null) {
@@ -8012,7 +8043,7 @@
         await fetchMerchantsList();
         currentMerchantId = data.merchant.id;
         renderMerchantSelector();
-        await loadMerchantSettings();
+        await fetchGatewaySettings();
         renderMerchantCredentials(data.merchant);
       } catch (err) {
         showAdminToast(`Network error: ${err.message}`, false);

@@ -75,7 +75,7 @@ describe('Checkout Portal Integration Tests', () => {
       assert.ok(res.text.includes('id="paymentGatewayInterface"'));
       assert.ok(res.text.includes('id="authMobileInput"'));
       assert.ok(res.text.includes('id="btnAuthContinue"'));
-      assert.ok(res.text.includes('WhatsApp Mobile Number'));
+      assert.ok(res.text.includes('Mobile Number</label>'));
       assert.ok(res.text.includes('id="authStepSignup"'));
       assert.ok(res.text.includes('id="authStepOtp"'));
 
@@ -187,6 +187,24 @@ describe('Checkout Portal Integration Tests', () => {
       assert.ok(resCss.text.includes('.ypg-sticky-footer'));
     });
 
+    test('every login-code request stops on an error and names the channel that delivered it', async () => {
+      const res = await get('/checkout/pay_test_uuid_12345');
+      assert.equal(res.status, 200);
+      const page = res.text;
+      let from = 0;
+      let sites = 0;
+      while ((from = page.indexOf('/api/v1/customer/send-otp', from + 1)) !== -1) {
+        sites += 1;
+        // The handling that follows each request, up to the next request or function.
+        const after = page.slice(from, from + 1600);
+        const fetchVar = /const (\w+) = await fetch\(`\$\{API_BASE\}\/api\/v1\/customer\/send-otp/.exec(page.slice(from - 80, from + 40))[1];
+        assert.ok(new RegExp(`if \\(!?${fetchVar}\\.ok\\)`).test(after), `send-otp #${sites} must check ${fetchVar}.ok before moving on`);
+        assert.ok(!/OTP sent to your WhatsApp number!|WhatsApp verification code sent!|Fresh OTP dispatched to your WhatsApp/.test(after), `send-otp #${sites} must not hard-code WhatsApp`);
+      }
+      assert.equal(sites, 5);
+      assert.ok(page.includes('function otpSentText('));
+    });
+
     test('the checkout page loads exactly one copy of the client script', async () => {
       const res = await get('/checkout/pay_test_uuid_12345');
       assert.equal(res.status, 200);
@@ -203,6 +221,18 @@ describe('Checkout Portal Integration Tests', () => {
       // redirect and postMessage guards live here.
       assert.ok(res.text.includes('STORAGE_KEY_IDENTITY'));
       assert.ok(res.text.includes('sanitizeRedirectUrl'));
+    });
+
+    test('manual UTR review state hides the QR/timer and keeps the merchant name', async () => {
+      const res = await get('/checkout/pay_test_uuid_12345');
+      assert.equal(res.status, 200);
+      const start = res.text.indexOf("if (data.status === 'MANUAL_REVIEW' && data.method === 'MANUAL_UPI')");
+      assert.ok(start > 0);
+      const branch = res.text.slice(start, res.text.indexOf('return;', start));
+      assert.ok(branch.includes('hideAllContent()'));
+      assert.equal(branch.includes('viewUpiContent'), false, 'QR view must stay hidden in MANUAL_REVIEW');
+      assert.ok(branch.includes("manualUtrPending.style.display = 'block'"));
+      assert.ok(res.text.includes('merchantName: state.merchantName'), 'renderState keeps the previous merchant name');
     });
 
 

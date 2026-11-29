@@ -106,4 +106,51 @@ describe('Merchant Admin Integration Tests', () => {
     assert.ok(res.text.includes('standInputMobile'));
     assert.ok(res.text.includes('Accepts payments above ₹2,000'));
   });
+
+  test('Transactions Ledger requests payments for the selected merchant and reloads on merchant switch', async () => {
+    const res = await get('/');
+    assert.equal(res.status, 200);
+    assert.ok(!res.text.includes('/api/v1/admin/payments`'), 'admin/payments must never be fetched without merchantId');
+    assert.ok(res.text.includes('/api/v1/admin/payments?merchantId=${encodeURIComponent(currentMerchantId)}'));
+    const switchFn = res.text.slice(res.text.indexOf('async function onMerchantSwitch'));
+    const switchBody = switchFn.slice(0, switchFn.indexOf('\n    }\n'));
+    assert.ok(switchBody.includes('fetchPaymentsLedger()'), 'switching merchant must reload the ledger');
+  });
+
+  test('every function the merchant switch and create flows call is defined on the page', async () => {
+    const res = await get('/');
+    assert.equal(res.status, 200);
+    const defined = new Set([...res.text.matchAll(/(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g)].map(m => m[1]));
+    for (const name of ['onMerchantSwitch', 'submitNewMerchant']) {
+      const start = res.text.indexOf(`async function ${name}`);
+      assert.ok(start >= 0, `${name} must exist`);
+      const body = res.text.slice(start, res.text.indexOf('\n    }\n', start));
+      for (const [, called] of body.matchAll(/await\s+([A-Za-z_$][\w$]*)\(/g)) {
+        if (called === 'fetch') continue;
+        assert.ok(defined.has(called), `${name} awaits ${called}(), which is not defined on the page`);
+      }
+    }
+  });
+
+  test('the WhatsApp card shows which channels send login codes', async () => {
+    const res = await get('/');
+    assert.equal(res.status, 200);
+    assert.ok(res.text.includes('id="otpChannelsLine"'));
+    assert.ok(res.text.includes('/api/v1/admin/otp-channels'));
+    const statusFn = res.text.slice(res.text.indexOf('async function fetchWhatsAppStatus'));
+    assert.ok(statusFn.slice(0, statusFn.indexOf('\n    }\n')).includes('loadOtpChannels()'));
+  });
+
+  test('Receiving UPI accounts are read and added for the selected merchant', async () => {
+    const res = await get('/');
+    assert.equal(res.status, 200);
+    assert.ok(!res.text.includes('/api/v1/admin/upi-settings`'), 'upi-settings must never be fetched without merchantId');
+    assert.ok(res.text.includes('/api/v1/admin/upi-settings?merchantId=${encodeURIComponent(currentMerchantId)}'));
+    const addFn = res.text.slice(res.text.indexOf('async function addNewUpiAccount'));
+    const addBody = addFn.slice(0, addFn.indexOf('\n    }\n'));
+    assert.ok(addBody.includes('merchantId: currentMerchantId'), 'a new UPI account must belong to the selected merchant');
+    const switchFn = res.text.slice(res.text.indexOf('async function onMerchantSwitch'));
+    const switchBody = switchFn.slice(0, switchFn.indexOf('\n    }\n'));
+    assert.ok(switchBody.includes('fetchGatewaySettings()'), 'switching merchant must reload the receiving accounts');
+  });
 });
