@@ -108,3 +108,54 @@ test('a code that was never delivered cannot be used to log in, for new or exist
   assert.equal(failed.status, 503);
   assert.notEqual((await verify(sender.codes[1])).status, 200, 'an undelivered code must not log in');
 });
+
+/** Runs fn with these environment values, then puts the old ones back. */
+async function withEnv(values, fn) {
+  const before = Object.fromEntries(Object.keys(values).map(k => [k, process.env[k]]));
+  Object.assign(process.env, values);
+  try {
+    return await fn();
+  } finally {
+    for (const [k, v] of Object.entries(before)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+test('local use: YOUPI_DEV_FIXED_OTP makes every code 123456 and sends nothing to a phone', async (t) => {
+  const sender = scriptedSender({ success: true, delivered: true, channel: 'sms_msg91', attempts: [] });
+  const base = await startApp(t, sender);
+
+  await withEnv({ YOUPI_DEV_FIXED_OTP: '123456', YOUPI_EXPOSE_DEV_OTP: 'false' }, async () => {
+    const res = await sendOtp(base, '9123456785');
+    const data = await res.json();
+    assert.equal(res.status, 200);
+    assert.deepEqual(sender.sent, [], 'a fixed local code is never sent to a real number');
+    assert.match(data.message, /123456/);
+
+    const login = await authFetch(`${base}/api/v1/customer/verify-otp`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mobileNumber: '9123456785', otp: '123456' })
+    });
+    assert.equal(login.status, 200);
+  });
+});
+
+test('local use: the fixed code is ignored in production, and anything but six digits is ignored', async (t) => {
+  const sender = scriptedSender({ success: true, delivered: true, channel: 'sms_msg91', attempts: [] });
+  const base = await startApp(t, sender);
+
+  for (const [env, mobile] of [
+    [{ YOUPI_DEV_FIXED_OTP: '123456', NODE_ENV: 'production' }, '9123456786'],
+    [{ YOUPI_DEV_FIXED_OTP: '123456', YOUPI_MODE: 'production' }, '9123456787'],
+    [{ YOUPI_DEV_FIXED_OTP: '1234' }, '9123456788']
+  ]) {
+    await withEnv({ YOUPI_EXPOSE_DEV_OTP: 'false', ...env }, async () => {
+      const res = await sendOtp(base, mobile);
+      assert.equal(res.status, 200);
+      assert.doesNotMatch((await res.json()).message, /123456|1234/);
+    });
+    assert.equal(sender.sent.at(-1), mobile, `the code goes out normally for ${JSON.stringify(env)}`);
+    assert.notEqual(sender.codes.at(-1), '123456');
+  }
+});

@@ -169,7 +169,10 @@
       return (data && data.message) || 'Login code sent.';
     }
     function otpPromptText(data) {
-      return data && data.channel === 'sms_msg91' ? 'Enter the 6-digit code sent by SMS:' : 'Enter the 6-digit code sent on WhatsApp:';
+      const channel = data && data.channel;
+      if (channel === 'sms_msg91') return 'Enter the 6-digit code sent by SMS:';
+      if (channel === 'whatsapp_cloud' || channel === 'whatsapp_berry') return 'Enter the 6-digit code sent on WhatsApp:';
+      return 'Enter the 6-digit code:';
     }
 
     function showOptionToast(msg) {

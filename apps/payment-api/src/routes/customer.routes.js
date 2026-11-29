@@ -122,6 +122,15 @@ export function registerCustomerRoutes(server, ctx) {
     };
   }
 
+  // Local testing only: YOUPI_DEV_FIXED_OTP=123456 makes every login code that value.
+  // Ignored in production (NODE_ENV or YOUPI_MODE) and unless it is exactly six digits.
+  function localFixedOtp() {
+    const value = String(process.env.YOUPI_DEV_FIXED_OTP || '').trim();
+    if (!value) return null;
+    if (process.env.NODE_ENV === 'production' || process.env.YOUPI_MODE === 'production') return null;
+    return /^\d{6}$/.test(value) ? value : null;
+  }
+
   // The OTP sender; built from the environment when the app context has none (older callers).
   function getOtpSender() {
     if (!ctx.otpSender) ctx.otpSender = createOtpSender({ berryService: ctx.whatsappBerryService || null });
@@ -221,18 +230,24 @@ export function registerCustomerRoutes(server, ctx) {
       }
     }
 
-    // Generate 6-digit cryptographic OTP
-    const otpCode = crypto.randomInt(100000, 1000000).toString();
+    // Generate 6-digit cryptographic OTP (or the fixed local code, never in production).
+    const fixedOtp = localFixedOtp();
+    const otpCode = fixedOtp || crypto.randomInt(100000, 1000000).toString();
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
 
     // Dispatch through the OTP sender: official WhatsApp Cloud API or SMS first, then the
     // QR-linked WhatsApp session only when configured that way.
     const displayName = existingUser?.name || name || '';
     let dispatchResult = { success: false, delivered: false, channel: null, simulated: false, attempts: [] };
-    try {
-      dispatchResult = await getOtpSender().sendOtp(cleanMobile, otpCode, displayName);
-    } catch (err) {
-      console.warn(`[CustomerAuth] OTP dispatch failed: ${err.message}`);
+    if (fixedOtp) {
+      // Local testing: everyone knows the code, so it is never sent to a real number.
+      dispatchResult = { success: true, delivered: false, channel: null, simulated: true, attempts: [] };
+    } else {
+      try {
+        dispatchResult = await getOtpSender().sendOtp(cleanMobile, otpCode, displayName);
+      } catch (err) {
+        console.warn(`[CustomerAuth] OTP dispatch failed: ${err.message}`);
+      }
     }
 
     // Returning the OTP lets anyone log in as any number: only on explicit opt-in, never in production.
@@ -266,7 +281,7 @@ export function registerCustomerRoutes(server, ctx) {
 
     HttpServer.json(res, 200, {
       success: true,
-      message: dispatchResult.channel === 'sms_msg91' ? 'OTP sent by SMS to your mobile number.' : 'OTP sent to your WhatsApp number.',
+      message: fixedOtp ? `Local test mode: the code is ${fixedOtp}.` : (dispatchResult.channel === 'sms_msg91' ? 'OTP sent by SMS to your mobile number.' : 'OTP sent to your WhatsApp number.'),
       channel: dispatchResult.channel,
       mobileNumber: cleanMobile,
       expiresInSeconds: 300,
